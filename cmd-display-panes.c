@@ -76,6 +76,8 @@ cmd_display_panes_put(struct screen_redraw_ctx *ctx,
 	}
 }
 
+#include "alpha.h"
+
 static void
 cmd_display_panes_draw_pane(struct screen_redraw_ctx *ctx,
     struct window_pane *wp)
@@ -89,8 +91,12 @@ cmd_display_panes_draw_pane(struct screen_redraw_ctx *ctx,
 	u_int			 pane, idx, px, py, i, j, xoff, yoff, sx, sy;
 	u_int			 cx, cy;
 	int			 colour, active_colour;
-	char			 buf[16], lbuf[16], rbuf[16], *ptr;
-	size_t			 len, llen, rlen;
+	char			 lbuf[16], rbuf[16], *ptr;
+        char selected;
+	size_t			 llen, rlen;
+        const char *order = options_get_string(oo, "display-panes-order");
+        const char (*table)[5];
+        size_t order_len = strlen(order);
 
 	if (wp->xoff + (int)wp->sx <= ctx->ox ||
 	    wp->xoff >= ctx->ox + (int)ctx->sx ||
@@ -135,22 +141,28 @@ cmd_display_panes_draw_pane(struct screen_redraw_ctx *ctx,
 		sy = wp->sy - yoff;
 	}
 
+	if (sx < 1)
+		return;
+
 	if (ctx->statustop)
 		yoff += ctx->statuslines;
 	px = sx / 2;
 	py = sy / 2;
 
+        /* pane: 绘制中pane的id */
 	if (window_pane_index(wp, &pane) != 0)
 		fatalx("index not found");
-	len = xsnprintf(buf, sizeof buf, "%u", pane);
+        /* 超范围，直接返回 */
+        if ((pane < 1) || (pane - 1 >= order_len))
+            return;
+        selected = order[pane - 1];
 
-	if (sx < len)
-		return;
 	colour = options_get_number(oo, "display-panes-colour");
 	active_colour = options_get_number(oo, "display-panes-active-colour");
 
 	memcpy(&fgc, &grid_default_cell, sizeof fgc);
 	memcpy(&bgc, &grid_default_cell, sizeof bgc);
+
 	if (w->active == wp) {
 		fgc.fg = active_colour;
 		bgc.bg = active_colour;
@@ -160,50 +172,52 @@ cmd_display_panes_draw_pane(struct screen_redraw_ctx *ctx,
 	}
 
 	rlen = xsnprintf(rbuf, sizeof rbuf, "%ux%u", wp->sx, wp->sy);
-	if (pane > 9 && pane < 35)
-		llen = xsnprintf(lbuf, sizeof lbuf, "%c", 'a' + (pane - 10));
-	else
-		llen = 0;
 
-	if (sx < len * 6 || sy < 5) {
+        /* llen: 下面小字显示的字符 */
+        llen = xsnprintf(lbuf, sizeof lbuf, "%u", pane);
+
+        /* 画不下 */
+	if (sx < 6 || sy < 5) {
 		tty_attributes(tty, &fgc, &grid_default_cell, NULL, NULL);
-		if (sx >= len + llen + 1) {
-			len += llen + 1;
-			cx = xoff + px - len / 2;
+                /* 判断能否显示 e.g, 12 c */
+		if (sx >= llen + 2) {
+			cx = xoff + px - (llen + 2) / 2;
 			cy = yoff + py;
-			cmd_display_panes_put(ctx, wp, cx, cy, buf, len);
-			cx += len;
+                        /* printf("%c %s", selected, lbuf) */
+			cmd_display_panes_put(ctx, wp, cx, cy, &selected, 1);
+			cx++;
 			cmd_display_panes_put(ctx, wp, cx, cy, " ", 1);
 			cx++;
 			cmd_display_panes_put(ctx, wp, cx, cy, lbuf, llen);
-		} else {
-			cx = xoff + px - len / 2;
+		} else { /* 不能显示就只显示键位 */
+			cx = xoff + px;
 			cy = yoff + py;
-			cmd_display_panes_put(ctx, wp, cx, cy, buf, len);
+			cmd_display_panes_put(ctx, wp, cx, cy, &selected, 1);
 		}
 		goto out;
 	}
 
-	px -= len * 3;
+        /* px 中点x，py 中点y */
+	px -= 3;
 	py -= 2;
 
+        /* 画的下 */
 	tty_attributes(tty, &bgc, &grid_default_cell, NULL, NULL);
-	for (ptr = buf; *ptr != '\0'; ptr++) {
-		if (*ptr < '0' || *ptr > '9')
-			continue;
-		idx = *ptr - '0';
+        if ('0' <= selected && selected <= '9') {
+            table = window_clock_table[(selected - '0')];
+        } else if ('a' <= selected && selected <= 'z') {
+            table = _alpha[(selected - 'a')];
+        }
 
-		for (j = 0; j < 5; j++) {
-			for (i = px; i < px + 5; i++) {
-				if (!window_clock_table[idx][j][i - px])
-					continue;
-				cx = xoff + i;
-				cy = yoff + py + j;
-				cmd_display_panes_put(ctx, wp, cx, cy, " ", 1);
-			}
-		}
-		px += 6;
-	}
+        for (j = 0; j < 5; j++) {
+            for (i = px; i < px + 5; i++) {
+                if (!table[j][i - px])
+                    continue;
+                cx = xoff + i;
+                cy = yoff + py + j;
+                cmd_display_panes_put(ctx, wp, cx, cy, " ", 1);
+            }
+        }
 
 	if (sy <= 6)
 		goto out;
@@ -214,7 +228,7 @@ cmd_display_panes_draw_pane(struct screen_redraw_ctx *ctx,
 		cmd_display_panes_put(ctx, wp, cx, cy, rbuf, rlen);
 	}
 	if (llen != 0) {
-		cx = xoff + sx / 2 + len * 3 - llen - 1;
+		cx = xoff + sx / 2 + 3 - llen - 1;
 		cy = yoff + py + 5;
 		cmd_display_panes_put(ctx, wp, cx, cy, lbuf, llen);
 	}
@@ -260,18 +274,17 @@ cmd_display_panes_key(struct client *c, void *data, struct key_event *event)
 	struct window_pane		*wp;
 	u_int				 index;
 	key_code			 key;
+        const char *order = options_get_string(c->session->options, "display-panes-order");
+        size_t order_len = strlen(order);
 
-	if (event->key >= '0' && event->key <= '9')
-		index = event->key - '0';
-	else if ((event->key & KEYC_MASK_MODIFIERS) == 0) {
-		key = (event->key & KEYC_MASK_KEY);
-		if (key >= 'a' && key <= 'z')
-			index = 10 + (key - 'a');
-		else
-			return (-1);
-	} else
-		return (-1);
-
+        for (index = 0; index < order_len; index++) {
+            if (order[index] == event->key) {
+                index += 1;
+                goto findit;
+            }
+        }
+        return (-1);
+findit:
 	wp = window_pane_at_index(w, index);
 	if (wp == NULL)
 		return (1);

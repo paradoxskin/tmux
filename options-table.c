@@ -647,6 +647,14 @@ const struct options_table_entry options_table[] = {
 	  .text = "Colour of not active panes for 'display-panes'."
 	},
 
+        {
+            .name = "display-panes-order",
+            .type = OPTIONS_TABLE_STRING,
+            .scope = OPTIONS_TABLE_SESSION,
+            .default_str = "123456789abcdefghijklmnopqrstuvwxyz",
+            .text = "Order of keys on display-panes."
+        },
+
 	{ .name = "display-panes-time",
 	  .type = OPTIONS_TABLE_NUMBER,
 	  .scope = OPTIONS_TABLE_SESSION,
@@ -1638,7 +1646,6 @@ const struct options_table_entry options_table[] = {
 	  .text = "Whether xterm-style function key sequences should be sent. "
 		  "This option is no longer used."
 	},
-
 	/* Hook options. */
 	OPTIONS_TABLE_HOOK("after-bind-key", ""),
 	OPTIONS_TABLE_HOOK("after-capture-pane", ""),
