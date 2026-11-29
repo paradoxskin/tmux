@@ -283,7 +283,12 @@ cmd_display_panes_key(struct client *c, void *data, struct key_event *event)
                 goto findit;
             }
         }
-        return (-1);
+        /* 返回值：
+         *   0：不退出当前模式，消费字符
+         *   1：退出当前模式，消费字符
+         *   其他值：退出当前模式，不消费字符
+         *   */
+        return 1;
 findit:
 	wp = window_pane_at_index(w, index);
 	if (wp == NULL)
